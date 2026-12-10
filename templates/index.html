@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PhishShield – Phishing Website Detection System</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">PS</div>
+        <div>
+          <h1>PhishShield</h1>
+          <p class="subtitle">Phishing Website Detection System &middot; Static URL &amp; ML Analysis</p>
+        </div>
+      </div>
+      <div class="status-pill {{ 'pill-ok' if ml_ready else 'pill-warn' }}">
+        <span class="dot"></span>
+        {% if ml_ready %}
+          ML Model Active ({{ (model_metrics.get('accuracy', 0) * 100) | round(1) }}% Test Acc)
+        {% else %}
+          Rule-Based Mode (Train model for ML)
+        {% endif %}
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <!-- Safety Banner -->
+    <section class="safety-banner" role="note">
+      <strong>Safe URL Inspection:</strong> PhishShield evaluates URL structure locally using
+      DSA string rules, a Scikit-learn classifier, and optional RDAP registration metadata. It
+      <strong>never</strong> visits, fetches, or automatically opens submitted websites. Results are predictions, not guarantees.
+    </section>
+
+    <!-- Summary Stats Dashboard -->
+    <section class="stats-grid" aria-label="Detection Summary">
+      <article class="stat-card">
+        <span class="stat-label">Total URLs Scanned</span>
+        <strong class="stat-value">{{ stats.total_scans }}</strong>
+      </article>
+      <article class="stat-card stat-safe">
+        <span class="stat-label">Low Risk (0&ndash;29)</span>
+        <strong class="stat-value">{{ stats.low_risk_count }}</strong>
+      </article>
+      <article class="stat-card stat-medium">
+        <span class="stat-label">Medium Risk (30&ndash;49)</span>
+        <strong class="stat-value">{{ stats.medium_risk_count }}</strong>
+      </article>
+      <article class="stat-card stat-phish">
+        <span class="stat-label">High &amp; Critical (50&ndash;100)</span>
+        <strong class="stat-value">{{ stats.high_risk_count + stats.critical_risk_count }}</strong>
+      </article>
+    </section>
+
+    <!-- Visual Analytics Dashboard (Pie Chart + Bar Graphs) -->
+    <section class="charts-grid" aria-label="Visual Analytics">
+      <article class="card chart-card">
+        <div class="card-header">
+          <h2>Scan Verdict &amp; Risk Breakdown</h2>
+          <span class="badge-muted">Live History Chart</span>
+        </div>
+        <div class="donut-layout">
+          <div class="donut-wrap">
+            <svg viewBox="0 0 130 130" class="donut-svg" role="img" aria-label="Safe vs Potential Phishing Pie Chart">
+              <circle class="donut-bg" cx="65" cy="65" r="52"></circle>
+              {% if chart_data.total > 0 %}
+                <circle
+                  class="donut-seg donut-safe"
+                  cx="65"
+                  cy="65"
+                  r="52"
+                  stroke-dasharray="{{ chart_data.safe_arc }} {{ chart_data.circumference }}"
+                  stroke-dashoffset="0"
+                ></circle>
+                <circle
+                  class="donut-seg donut-phish"
+                  cx="65"
+                  cy="65"
+                  r="52"
+                  stroke-dasharray="{{ chart_data.phish_arc }} {{ chart_data.circumference }}"
+                  stroke-dashoffset="-{{ chart_data.safe_arc }}"
+                ></circle>
+              {% endif %}
+            </svg>
+            <div class="donut-center">
+              <strong>{{ chart_data.total }}</strong>
+              <span>Scans</span>
+            </div>
+          </div>
+
+          <div class="chart-side">
+            <div class="donut-legend">
+              <div class="legend-row">
+                <span class="legend-dot dot-safe"></span>
+                <span>Safe URL</span>
+                <strong>{{ chart_data.safe_count }} ({{ chart_data.safe_pct }}%)</strong>
+              </div>
+              <div class="legend-row">
+                <span class="legend-dot dot-phish"></span>
+                <span>Potential Phishing URL</span>
+                <strong>{{ chart_data.phish_count }} ({{ chart_data.phish_pct }}%)</strong>
+              </div>
+            </div>
+
+            <div class="mini-bars">
+              {% for bar in chart_data.risk_bars %}
+                <div class="hbar-row">
+                  <div class="hbar-meta">
+                    <span>{{ bar.label }}</span>
+                    <strong>{{ bar.count }}</strong>
+                  </div>
+                  <div class="hbar-track">
+                    <div class="hbar-fill fill-{{ bar.slug }}" style="width: {{ bar.width_pct }}%;"></div>
+                  </div>
+                </div>
+              {% endfor %}
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <article class="card chart-card">
+        <div class="card-header">
+          <h2>Top ML Model Features (Bar Graph)</h2>
+          <span class="badge-muted">Random Forest Weights</span>
+        </div>
+        {% if chart_data.top_features %}
+          <div class="mini-bars">
+            {% for feat in chart_data.top_features %}
+              <div class="hbar-row">
+                <div class="hbar-meta">
+                  <span>{{ feat.label }}</span>
+                  <strong>{{ feat.pct }}%</strong>
+                </div>
+                <div class="hbar-track">
+                  <div class="hbar-fill fill-primary" style="width: {{ feat.bar_width }}%;"></div>
+                </div>
+              </div>
+            {% endfor %}
+          </div>
+        {% else %}
+          <p class="empty-state">Train the model to inspect feature importances.</p>
+        {% endif %}
+      </article>
+    </section>
+
+    <!-- URL Input Section -->
+    <section class="card scanner-card">
+      <div class="card-header">
+        <h2>Analyze Website URL</h2>
+        <span class="badge-muted">Static URL + RDAP Metadata Only</span>
+      </div>
+
+      <form action="{{ url_for('analyze') }}" method="post" class="url-form">
+        <input type="hidden" name="filter" value="{{ active_filter }}" />
+        <label for="url-input" class="sr-only">Website URL</label>
+        <input
+          id="url-input"
+          name="url"
+          type="text"
+          value="{{ entered_url }}"
+          placeholder="Enter a URL to inspect (e.g., https://github.com/login or http://paypal-verify.xyz/auth)"
+          autocomplete="off"
+          spellcheck="false"
+          required
+        />
+        <button type="submit" class="btn-primary">Analyze URL</button>
+      </form>
+
+      {% if error %}
+        <div class="alert-error" role="alert">
+          <strong>Error:</strong> {{ error }}
+        </div>
+      {% endif %}
+
+      <div class="samples-bar">
+        <span class="samples-label">Quick Demo Inputs (fills box only, never opens link):</span>
+        <div class="sample-buttons">
+          {% for sample in sample_urls %}
+            <button
+              type="button"
+              class="sample-btn {{ 'sample-phish' if sample.kind == 'phish' else 'sample-legit' }}"
+              data-url="{{ sample.url }}"
+              onclick="fillSampleUrl(this.dataset.url)"
+            >
+              {{ sample.label }}
+            </button>
+          {% endfor %}
+        </div>
+      </div>
+    </section>
+
+    <!-- Detection Result Section -->
+    {% if result %}
+      {% set risk_slug = result.risk_level.split(' ')[0].lower() %}
+      <section class="card result-card result-{{ risk_slug }}" aria-live="polite">
+        {% if result.safety_warning %}
+          <div class="high-risk-warning" role="alert">
+            <strong>{{ result.risk_level }} Alert:</strong> {{ result.safety_warning }}
+          </div>
+        {% endif %}
+
+        <div class="result-top">
+          <div>
+            <span class="prediction-eyebrow">Risk Classification &amp; Prediction</span>
+            <h2 class="prediction-title">{{ result.risk_level }} &middot; {{ result.prediction }}</h2>
+            <p class="risk-summary-line">{{ result.risk_description }}</p>
+            <p class="checked-url-line">
+              Analyzed URL: <code class="safe-url-text">{{ result.normalized_url }}</code>
+            </p>
+            <p class="domain-meta">
+              Hostname: <code>{{ result.hostname }}</code> &middot;
+              Primary Domain: <code>{{ result.registrable_domain }}</code> &middot;
+              Engine: {{ result.engine_mode }}
+            </p>
+          </div>
+          <div class="risk-badges">
+            <span class="risk-pill risk-{{ risk_slug }}">
+              {{ result.risk_level }}
+            </span>
+            <div class="score-box">
+              <span class="score-num">{{ result.risk_score }} <small>/ 100</small></span>
+              <span class="score-cap">Risk Score (0&ndash;100)</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Score Meter -->
+        <div class="meter-wrapper">
+          <div class="meter-labels">
+            <span>0&ndash;29 Low</span>
+            <span>30&ndash;49 Medium</span>
+            <span>50&ndash;74 High</span>
+            <span>75&ndash;100 Critical</span>
+          </div>
+          <div class="meter-track">
+            <div
+              class="meter-fill fill-{{ risk_slug }}"
+              style="width: {{ result.risk_score }}%;"
+            ></div>
+          </div>
+          <p class="threshold-note">{{ result.threshold_note }}</p>
+        </div>
+
+        <!-- Stage & Domain Age Breakdown -->
+        <div class="stage-metrics">
+          <div class="mini-metric">
+            <span class="mini-label">Stage 1 · Rule-Based Score</span>
+            <strong>{{ result.rule_score }} / 100</strong>
+          </div>
+          <div class="mini-metric">
+            <span class="mini-label">Stage 2 · ML Phishing Probability</span>
+            <strong>
+              {% if result.ml_probability is not none %}
+                {{ result.ml_probability }}%
+              {% else %}
+                Unavailable
+              {% endif %}
+            </strong>
+          </div>
+          <div class="mini-metric">
+            <span class="mini-label">RDAP Domain Age</span>
+            <strong>
+              {% if result.domain_age and result.domain_age.domain_age_days is not none %}
+                {{ result.domain_age.domain_age_days }} days
+              {% else %}
+                {{ result.domain_age.age_category if result.domain_age else 'Unavailable' }}
+              {% endif %}
+            </strong>
+          </div>
+          <div class="mini-metric">
+            <span class="mini-label">Registered / Scheme</span>
+            <strong>
+              {{ result.domain_age.registered_date if result.domain_age and result.domain_age.registered_date else 'N/A' }}
+              &middot; {{ result.scheme | upper }}
+            </strong>
+          </div>
+        </div>
+
+        {% if result.domain_age %}
+          <div class="domain-age-card">
+            <div>
+              <span class="da-title">Domain Registration Metadata (RDAP)</span>
+              <p class="da-detail">
+                <strong>{{ result.domain_age.age_category }}</strong> &mdash; {{ result.domain_age.detail }}
+                {% if result.domain_age.registrar %}
+                  (Registrar: <code>{{ result.domain_age.registrar }}</code>)
+                {% endif %}
+              </p>
+            </div>
+            <span class="badge-muted">Metadata Only &middot; Site Never Opened</span>
+          </div>
+        {% endif %}
+
+        <div class="result-columns">
+          <!-- Signals / Findings -->
+          <div class="subpanel">
+            <h3>Detected URL Signals &amp; Reasoning</h3>
+            <ul class="signal-list">
+              {% for sig in result.signals %}
+                <li class="signal-item sev-{{ sig.severity }}">
+                  <span class="sev-tag">{{ sig.severity | upper }}</span>
+                  <div>
+                    <strong>{{ sig.title }}</strong>
+                    <p>{{ sig.detail }}</p>
+                  </div>
+                </li>
+              {% endfor %}
+            </ul>
+          </div>
+
+          <!-- Feature Table -->
+          <div class="subpanel">
+            <h3>Extracted URL Features ({{ feature_rows | length }})</h3>
+            <div class="feature-grid">
+              {% for item in feature_rows %}
+                <div class="feature-cell">
+                  <span class="feat-name">{{ item.label }}</span>
+                  <span class="feat-val">{{ item.value }}</span>
+                </div>
+              {% endfor %}
+            </div>
+          </div>
+        </div>
+
+        <p class="disclaimer-box">
+          <strong>Disclaimer:</strong> {{ result.disclaimer }}
+        </p>
+      </section>
+    {% endif %}
+
+    <!-- Detection History -->
+    <section class="card">
+      <div class="card-header history-header">
+        <div>
+          <h2>Detection History</h2>
+          <p class="muted-small">URLs are stored as non-clickable text for safety.</p>
+        </div>
+        <div class="history-controls">
+          <div class="filter-tabs">
+            <a href="{{ url_for('index', filter='all') }}" class="filter-tab {{ 'active' if active_filter == 'all' }}">All</a>
+            <a href="{{ url_for('index', filter='low') }}" class="filter-tab {{ 'active' if active_filter == 'low' }}">Low Risk</a>
+            <a href="{{ url_for('index', filter='medium') }}" class="filter-tab {{ 'active' if active_filter == 'medium' }}">Medium Risk</a>
+            <a href="{{ url_for('index', filter='high_critical') }}" class="filter-tab {{ 'active' if active_filter == 'high_critical' }}">High &amp; Critical</a>
+          </div>
+          {% if history %}
+            <form action="{{ url_for('clear_history') }}" method="post" onsubmit="return confirm('Clear all detection history?');">
+              <button type="submit" class="btn-secondary">Clear History</button>
+            </form>
+          {% endif %}
+        </div>
+      </div>
+
+      {% if history %}
+        <div class="table-wrap">
+          <table class="history-table">
+            <thead>
+              <tr>
+                <th>URL (Non-Clickable)</th>
+                <th>Risk Category</th>
+                <th>Prediction</th>
+                <th>Score</th>
+                <th>Domain Age</th>
+                <th>Explanation</th>
+                <th>Checked At</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in history %}
+                {% set row_slug = row.risk_level.split(' ')[0].lower() %}
+                <tr>
+                  <td class="url-col"><code>{{ row.url }}</code></td>
+                  <td>
+                    <span class="risk-text risk-text-{{ row_slug }}">
+                      {{ row.risk_level }}
+                    </span>
+                  </td>
+                  <td>
+                    <span class="table-badge badge-{{ row_slug }}">
+                      {{ row.prediction }}
+                    </span>
+                  </td>
+                  <td>{{ row.risk_score }} / 100</td>
+                  <td>{{ (row.domain_age_days ~ ' d') if row.domain_age_days is not none else 'N/A' }}</td>
+                  <td class="reason-col">{{ row.summary_reason }}</td>
+                  <td class="time-col">{{ row.checked_at }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="empty-state">No URLs analyzed yet for this filter. Enter a URL above to run your first scan.</p>
+      {% endif %}
+    </section>
+
+    <!-- Dataset Comparison & Accuracy Report -->
+    {% if model_metrics %}
+      <section class="card report-card">
+        <div class="card-header">
+          <div>
+            <h2>Safe vs. Phishing Comparison &amp; Accuracy Report</h2>
+            <p class="muted-small">
+              Topics: <em>DSA I (Strings)</em> &middot; <em>Cyber Security</em> &middot; <em>Machine Learning</em>
+              &middot; Source: {{ model_metrics.get('dataset_source', 'Built-in Dataset') }}
+            </p>
+          </div>
+          <span class="badge-muted">
+            {{ model_metrics.get('dataset_size', 0) }} URLs (Safe: {{ model_metrics.get('legitimate_count', 0) }},
+            Phishing: {{ model_metrics.get('phishing_count', 0) }})
+          </span>
+        </div>
+
+        <div class="report-grid">
+          <div class="subpanel">
+            <h3>Safe vs. Phishing URL Comparison (Bar Graph)</h3>
+            {% if chart_data.comparison_bars %}
+              <div class="cmp-legend">
+                <span><i class="legend-dot dot-safe"></i> Safe URLs</span>
+                <span><i class="legend-dot dot-phish"></i> Phishing URLs</span>
+              </div>
+              <div class="cmp-bars">
+                {% for item in chart_data.comparison_bars %}
+                  <div class="cmp-group">
+                    <div class="cmp-title">{{ item.metric }}</div>
+                    <div class="cmp-pair">
+                      <div class="cmp-row">
+                        <span class="cmp-tag">Safe</span>
+                        <div class="hbar-track"><div class="hbar-fill fill-low" style="width: {{ item.safe_width }}%;"></div></div>
+                        <strong>{{ item.safe_disp }}</strong>
+                      </div>
+                      <div class="cmp-row">
+                        <span class="cmp-tag">Phish</span>
+                        <div class="hbar-track"><div class="hbar-fill fill-critical" style="width: {{ item.phish_width }}%;"></div></div>
+                        <strong>{{ item.phish_disp }}</strong>
+                      </div>
+                    </div>
+                  </div>
+                {% endfor %}
+              </div>
+            {% endif %}
+            <p class="muted-small note-gap">
+              <strong>Domain Age &amp; External CSVs:</strong> Live URL scans check RDAP registration dates
+              when available without penalizing unavailable responses. Retrain on any Kaggle or UCI CSV using
+              <code>python train_model.py --csv your_file.csv</code>.
+            </p>
+          </div>
+
+          <div class="subpanel">
+            <h3>Classifier Accuracy Report (Test Split: {{ model_metrics.get('test_size', 0) }} URLs)</h3>
+            <div class="accuracy-kpis">
+              <div class="kpi-box">
+                <span>Accuracy</span>
+                <strong>{{ (model_metrics.get('accuracy', 0) * 100) | round(2) }}%</strong>
+              </div>
+              <div class="kpi-box">
+                <span>Precision</span>
+                <strong>{{ (model_metrics.get('precision', 0) * 100) | round(2) }}%</strong>
+              </div>
+              <div class="kpi-box">
+                <span>Recall</span>
+                <strong>{{ (model_metrics.get('recall', 0) * 100) | round(2) }}%</strong>
+              </div>
+              <div class="kpi-box">
+                <span>F1-Score</span>
+                <strong>{{ (model_metrics.get('f1_score', 0) * 100) | round(2) }}%</strong>
+              </div>
+            </div>
+            {% if model_metrics.get('classification_report') %}
+              <pre class="report-pre">{{ model_metrics.get('classification_report') }}</pre>
+            {% endif %}
+          </div>
+        </div>
+      </section>
+    {% endif %}
+
+    <!-- Educational 3-Stage Architecture Overview -->
+    <section class="card architecture-card">
+      <div class="card-header">
+        <h2>How PhishShield Works (3-Stage Architecture)</h2>
+        {% if model_metrics %}
+          <span class="badge-muted">
+            Dataset: {{ model_metrics.get('dataset_size', 0) }} URLs &middot;
+            F1: {{ (model_metrics.get('f1_score', 0) * 100) | round(1) }}% &middot;
+            ROC-AUC: {{ model_metrics.get('roc_auc', 0) }}
+          </span>
+        {% endif %}
+      </div>
+      <div class="stages-grid">
+        <article class="stage-box">
+          <span class="stage-num">Stage 1</span>
+          <h3>Advanced URL Feature &amp; RDAP Analyzer</h3>
+          <p>
+            Extracts 35 DSA string features (length, special characters, IP host,
+            <code>@</code>, hex tokens, CMS paths, free hosts, lookalike brands,
+            lure keywords) and checks RDAP domain age without visiting the site.
+          </p>
+        </article>
+        <article class="stage-box">
+          <span class="stage-num">Stage 2</span>
+          <h3>Scikit-learn Random Forest Classifier</h3>
+          <p>
+            Trained on Kaggle-pattern and curated URLs (plus external Kaggle/UCI CSV
+            support) to classify links as <strong>Safe URL</strong> or
+            <strong>Potential Phishing URL</strong> while honoring strong rule signals.
+          </p>
+        </article>
+        <article class="stage-box">
+          <span class="stage-num">Stage 3</span>
+          <h3>Interactive Analytics Dashboard</h3>
+          <p>
+            Visualizes scan breakdown donut charts, feature importance bars,
+            4-tier risk scores (0&ndash;100), High/Critical safety warnings, and
+            SQLite scan history with non-clickable URLs.
+          </p>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    function fillSampleUrl(url) {
+      const input = document.getElementById("url-input");
+      if (input) {
+        input.value = url;
+        input.focus();
+      }
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,140 @@
+{
+  "model_type": "RandomForestClassifier (Scikit-learn)",
+  "dataset_source": "Built-in Kaggle-Pattern + Curated Dataset (CSV supported via --csv)",
+  "dataset_size": 1444,
+  "legitimate_count": 634,
+  "phishing_count": 810,
+  "train_size": 1155,
+  "test_size": 289,
+  "accuracy": 1.0,
+  "precision": 1.0,
+  "recall": 1.0,
+  "f1_score": 1.0,
+  "roc_auc": 1.0,
+  "confusion_matrix": [
+    [
+      127,
+      0
+    ],
+    [
+      0,
+      162
+    ]
+  ],
+  "classification_report": "              precision    recall  f1-score   support\n\n    Safe (0)     1.0000    1.0000    1.0000       127\nPhishing (1)     1.0000    1.0000    1.0000       162\n\n    accuracy                         1.0000       289\n   macro avg     1.0000    1.0000    1.0000       289\nweighted avg     1.0000    1.0000    1.0000       289\n",
+  "feature_comparison": [
+    {
+      "metric": "Average URL Length (chars)",
+      "safe_avg": "36.18",
+      "phishing_avg": "56.53",
+      "safe_num": 36.18,
+      "phishing_num": 56.53
+    },
+    {
+      "metric": "Average Special Characters",
+      "safe_avg": "0.40",
+      "phishing_avg": "2.83",
+      "safe_num": 0.4,
+      "phishing_num": 2.83
+    },
+    {
+      "metric": "IP Address in URL (%)",
+      "safe_avg": "0.0%",
+      "phishing_avg": "8.6%",
+      "safe_num": 0.0,
+      "phishing_num": 8.6
+    },
+    {
+      "metric": "Average Suspicious Keywords",
+      "safe_avg": "0.37",
+      "phishing_avg": "2.21",
+      "safe_num": 0.37,
+      "phishing_num": 2.21
+    },
+    {
+      "metric": "Lookalike Brand Spelling (%)",
+      "safe_avg": "3.6%",
+      "phishing_avg": "14.7%",
+      "safe_num": 3.6,
+      "phishing_num": 14.7
+    },
+    {
+      "metric": "Average Hostname Entropy",
+      "safe_avg": "3.30",
+      "phishing_avg": "3.52",
+      "safe_num": 3.3,
+      "phishing_num": 3.52
+    }
+  ],
+  "top_features": [
+    {
+      "feature": "num_digits",
+      "importance": 0.164
+    },
+    {
+      "feature": "digit_ratio",
+      "importance": 0.1303
+    },
+    {
+      "feature": "suspicious_keyword_count",
+      "importance": 0.0914
+    },
+    {
+      "feature": "num_special_chars",
+      "importance": 0.0765
+    },
+    {
+      "feature": "brand_impersonation_signal",
+      "importance": 0.0756
+    },
+    {
+      "feature": "num_equals",
+      "importance": 0.0578
+    },
+    {
+      "feature": "path_entropy",
+      "importance": 0.048
+    },
+    {
+      "feature": "num_question_marks",
+      "importance": 0.0442
+    }
+  ],
+  "feature_names": [
+    "url_length",
+    "hostname_length",
+    "path_length",
+    "query_length",
+    "num_dots",
+    "num_hyphens",
+    "num_underscores",
+    "num_slashes",
+    "path_depth",
+    "num_digits",
+    "digit_ratio",
+    "num_special_chars",
+    "num_percent",
+    "num_question_marks",
+    "num_equals",
+    "num_ampersands",
+    "subdomain_count",
+    "has_ip_address",
+    "has_at_symbol",
+    "has_double_slash_redirect",
+    "is_https",
+    "has_suspicious_tld",
+    "is_shortened_url",
+    "is_free_hosting",
+    "has_suspicious_extension",
+    "has_suspicious_path_segment",
+    "has_long_hex_or_random_token",
+    "has_embedded_domain_in_path",
+    "suspicious_keyword_count",
+    "brand_impersonation_signal",
+    "lookalike_brand_signal",
+    "has_punycode",
+    "has_non_standard_port",
+    "hostname_entropy",
+    "path_entropy"
+  ]
+}
